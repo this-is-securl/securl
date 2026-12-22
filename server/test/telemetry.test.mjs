@@ -60,6 +60,17 @@ test("page view classifier retains only allowlisted surface and path labels", ()
   });
 });
 
+test("link-check actions preserve privacy-safe source and stage together", () => {
+  const telemetry = createTelemetryTracker();
+  telemetry.recordFunnelEvent({ event: "playground_action", source: "hacker_news", mode: "link_check:submitted" });
+  telemetry.recordFunnelEvent({ event: "playground_action", source: "direct", mode: "link_check:completed" });
+  telemetry.recordFunnelEvent({ event: "playground_action", source: "hacker_news", mode: "other:unbounded" });
+  const snapshot = telemetry.snapshot();
+  assert.equal(snapshot.funnel.bySourceAndMode.hacker_news["link_check:submitted"].playground_action, 1);
+  assert.equal(snapshot.funnel.bySourceAndMode.direct["link_check:completed"].playground_action, 1);
+  assert.equal(snapshot.funnel.bySourceAndMode.hacker_news["other:unbounded"], undefined);
+});
+
 test("telemetry tracker records aggregate counts", () => {
   const telemetry = createTelemetryTracker();
 

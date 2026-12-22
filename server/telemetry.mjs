@@ -50,6 +50,7 @@ export function createTelemetryTracker({ storagePath = "" } = {}) {
     limitedReadKinds: {},
     funnelEvents: {},
     funnelEventsBySource: {},
+    funnelEventsBySourceAndMode: {},
     funnelEventsByMode: {},
     funnelEventsByEntryPoint: {},
     funnelEventsByClient: {},
@@ -221,6 +222,7 @@ export function createTelemetryTracker({ storagePath = "" } = {}) {
     state.limitedReadKinds = { ...(value.limitedReadKinds || {}) };
     state.funnelEvents = { ...(value.funnelEvents || {}) };
     state.funnelEventsBySource = { ...(value.funnelEventsBySource || {}) };
+    state.funnelEventsBySourceAndMode = { ...(value.funnelEventsBySourceAndMode || {}) };
     state.funnelEventsByMode = { ...(value.funnelEventsByMode || {}) };
     state.funnelEventsByEntryPoint = { ...(value.funnelEventsByEntryPoint || {}) };
     state.funnelEventsByClient = { ...(value.funnelEventsByClient || {}) };
@@ -656,6 +658,16 @@ export function createTelemetryTracker({ storagePath = "" } = {}) {
         incrementBucket(state.funnelEventsByEntryPoint[sanitized.entryPoint], sanitized.event);
       }
       if (sanitized.mode) {
+        if (sanitized.event === "playground_action"
+          && ["link_check:loaded", "link_check:preset", "link_check:submitted", "link_check:completed"].includes(sanitized.mode)) {
+          if (!state.funnelEventsBySourceAndMode[sanitized.source]) {
+            state.funnelEventsBySourceAndMode[sanitized.source] = {};
+          }
+          if (!state.funnelEventsBySourceAndMode[sanitized.source][sanitized.mode]) {
+            state.funnelEventsBySourceAndMode[sanitized.source][sanitized.mode] = {};
+          }
+          incrementBucket(state.funnelEventsBySourceAndMode[sanitized.source][sanitized.mode], sanitized.event);
+        }
         if (!state.funnelEventsByMode[sanitized.mode]) {
           state.funnelEventsByMode[sanitized.mode] = {};
         }
@@ -1133,6 +1145,7 @@ export function createTelemetryTracker({ storagePath = "" } = {}) {
               { ...events },
             ]),
           ),
+          bySourceAndMode: structuredClone(state.funnelEventsBySourceAndMode),
           byMode: Object.fromEntries(
             Object.entries(state.funnelEventsByMode).map(([mode, events]) => [
               mode,
