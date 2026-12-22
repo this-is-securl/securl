@@ -6,6 +6,12 @@ The format is based on Keep a Changelog and this package follows Semantic Versio
 
 ## [Unreleased]
 
+## [1.29.1] - 2026-12-22
+
+### Security
+- Updated the HTML parser dependency to a release that removes the vulnerable
+  `css-what` selector-parser chain. No public API or scan-result contract changed.
+
 ## [1.28.6] - 2026-08-13
 
 ### Fixed

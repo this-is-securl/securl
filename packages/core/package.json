@@ -1,6 +1,6 @@
 {
   "name": "securl",
-  "version": "1.29.0",
+  "version": "1.29.1",
   "type": "module",
   "description": "Passive external security posture scanner for public URLs and web services.",
   "author": {
@@ -170,7 +170,7 @@
   ],
   "license": "MIT",
   "dependencies": {
-    "node-html-parser": "^8.0.3",
+    "node-html-parser": "^9.0.22",
     "qrcode-terminal": "0.12.0"
   }
 }
