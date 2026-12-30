@@ -3,6 +3,7 @@ import { dirname } from "node:path";
 import { hashPrivacyValue, targetForPrivacy } from "./privacy.mjs";
 import {
   classifyClientAttribution,
+  inferClientChannel,
   normalizeClientChannel,
   normalizeClientId,
   normalizeClientVersion,
@@ -57,6 +58,9 @@ export function createTelemetryTracker({ storagePath = "" } = {}) {
     funnelEventsByClientVersion: {},
     clientAttributionBuckets: {},
     clientAttributionDays: {},
+    clientAssertionBuckets: {},
+    clientAssertionDays: {},
+    clientAssertionSince: null,
     funnelClientKeysByClient: {},
     funnelClientKeysByClientVersion: {},
     funnelClientKeysByMode: {},
@@ -125,6 +129,8 @@ export function createTelemetryTracker({ storagePath = "" } = {}) {
     funnelClientKeysByClientVersion: serializeSetBuckets(state.funnelClientKeysByClientVersion),
     clientAttributionBuckets: structuredClone(state.clientAttributionBuckets),
     clientAttributionDays: structuredClone(state.clientAttributionDays),
+    clientAssertionBuckets: structuredClone(state.clientAssertionBuckets),
+    clientAssertionDays: structuredClone(state.clientAssertionDays),
     funnelClientKeysByMode: serializeSetBuckets(state.funnelClientKeysByMode),
     funnelTargetOriginsByMode: serializeSetBuckets(state.funnelTargetOriginsByMode),
     funnelClientChannelsByMode: serializeNestedBuckets(state.funnelClientChannelsByMode),
@@ -229,6 +235,9 @@ export function createTelemetryTracker({ storagePath = "" } = {}) {
     state.funnelEventsByClientVersion = { ...(value.funnelEventsByClientVersion || {}) };
     state.clientAttributionBuckets = hydrateAttributionBuckets(value.clientAttributionBuckets);
     state.clientAttributionDays = hydrateAttributionBuckets(value.clientAttributionDays);
+    state.clientAssertionBuckets = hydrateAttributionBuckets(value.clientAssertionBuckets);
+    state.clientAssertionDays = hydrateAttributionBuckets(value.clientAssertionDays);
+    state.clientAssertionSince = typeof value.clientAssertionSince === "string" ? value.clientAssertionSince : null;
     state.funnelClientKeysByClient = hydrateSetBuckets(value.funnelClientKeysByClient);
     state.funnelClientKeysByClientVersion = hydrateSetBuckets(value.funnelClientKeysByClientVersion);
     state.funnelClientKeysByMode = hydrateSetBuckets(value.funnelClientKeysByMode);
@@ -355,6 +364,20 @@ export function createTelemetryTracker({ storagePath = "" } = {}) {
       };
     }
     return { category: "unverified", provenance: "self-reported" };
+  };
+  const recordClientAssertion = ({ client, clientVersion, channel, event, scan = false, now }) => {
+    if (!client) return;
+    const category = channel === "automation" || inferClientChannel({ client, version: clientVersion }) === "automation"
+      ? "automation"
+      : "selfReported";
+    const dateKey = now.toISOString().slice(0, 10);
+    state.clientAssertionSince ||= now.toISOString();
+    state.clientAssertionBuckets[category] ||= {};
+    state.clientAssertionDays[dateKey] ||= {};
+    state.clientAssertionDays[dateKey][category] ||= {};
+    for (const scope of [state.clientAssertionBuckets[category], state.clientAssertionDays[dateKey][category]]) {
+      recordAttributedClient({ scope, client, clientVersion, event, scan });
+    }
   };
   const addToSetBucket = (buckets, bucketKey, value, maxKeys = 100) => {
     if (!value) {
@@ -710,6 +733,13 @@ export function createTelemetryTracker({ storagePath = "" } = {}) {
           clientVersion: sanitized.clientVersion,
           event: sanitized.event,
         });
+        recordClientAssertion({
+          client: sanitized.client,
+          clientVersion: sanitized.clientVersion,
+          channel: sanitized.clientChannel,
+          event: sanitized.event,
+          now,
+        });
       }
       const safeBackendClientKey = hashPrivacyValue(clientKey, { prefix: "backend_client", length: 16 });
       const safeCohortOwnerKey = hashPrivacyValue(clientKey, { prefix: "cohort_owner", length: 16 });
@@ -856,6 +886,7 @@ export function createTelemetryTracker({ storagePath = "" } = {}) {
       incrementBucket(state.scanSourceBuckets, normalizedSource);
       incrementBucket(state.scanChannelBuckets, normalizedChannel);
       if (safeProduct) {
+        recordClientAssertion({ client: safeProduct, clientVersion: safeProductVersion, channel, scan: true, now });
         state.clientAttributionBuckets[attribution.category] ||= {};
         recordAttributedClient({
           scope: state.clientAttributionBuckets[attribution.category],
@@ -1263,8 +1294,18 @@ export function createTelemetryTracker({ storagePath = "" } = {}) {
         },
         clients: {
           identity: {
+            clientAssertions: {
+              semantics: "Forward-only counts of claimed client IDs and versions, not verified installs. Owner, session, and API-key authentication do not attest the calling application. Automation is separate. Historical claims cannot be reclassified from aggregate legacy buckets.",
+              since: state.clientAssertionSince,
+              selfReported: cloneAttributionBucket(state.clientAssertionBuckets.selfReported),
+              automation: cloneAttributionBucket(state.clientAssertionBuckets.automation),
+              today: {
+                selfReported: cloneAttributionBucket(state.clientAssertionDays[todayKey]?.selfReported),
+                automation: cloneAttributionBucket(state.clientAssertionDays[todayKey]?.automation),
+              },
+            },
             attribution: {
-              semantics: "Client headers are self-reported unless bound to successful authentication or inferred by the server; automation always remains separate.",
+              semantics: "Legacy authentication provenance, not verified application identity or installs. Verified means the request passed authorization; caller-supplied client ID, version, and channel remain unverified claims. Use clientAssertions for forward-only identity claims.",
               verified: cloneAttributionBucket(state.clientAttributionBuckets.verified),
               unverified: cloneAttributionBucket(state.clientAttributionBuckets.unverified),
               automation: cloneAttributionBucket(state.clientAttributionBuckets.automation),

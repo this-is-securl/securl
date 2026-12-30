@@ -51,6 +51,8 @@ export function buildCapabilitiesPayload({
           verifiedBy: ["session", "api-key", "owner-bound", "server-inferred"],
           selfReportedHeadersAreUnverified: true,
           automationOverridesReportedIdentity: true,
+          identityClaims: "forward-only-clientAssertions-v1",
+          authenticatedRequestsDoNotAttestClientIdentity: true,
         },
       },
     },
