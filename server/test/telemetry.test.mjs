@@ -718,6 +718,8 @@ test("telemetry tracker can persist counters to disk", () => {
     assert.equal(snapshot.scans.engagement.uniqueTargets, 1);
     assert.equal(snapshot.scans.engagement.clients["header-watch-ios"], 1);
     assert.equal(snapshot.clients.identity.scanRequestsByClientVersion["header-watch-ios@1.0.3+11"], 1);
+    assert.equal(snapshot.clients.identity.clientAssertions.selfReported.scanRequestsByClientVersion["header-watch-ios@1.0.3+11"], 1);
+    assert.ok(snapshot.clients.identity.clientAssertions.since);
     assert.equal(snapshot.scans.engagement.recent[0].target, "https://example.com");
     assert.equal(snapshot.funnel.events.report_viewed, 1);
     assert.equal(snapshot.funnel.bySource.reddit.report_viewed, 1);
@@ -817,6 +819,44 @@ test("client telemetry keeps trusted, self-reported, and automation identity par
   assert.equal(attribution.today.verified.eventsByClient["cert-watch-ios"].live_certificate_read, 1);
   assert.equal(attribution.today.automation.eventsByClient["cert-watch-ios-smoke"].live_certificate_read, 1);
   assert.equal(attribution.verified.eventsByClient["cert-watch-ios-smoke"], undefined);
+});
+
+test("authenticated client headers remain self-reported identity claims", () => {
+  const telemetry = createTelemetryTracker();
+  const now = new Date();
+  telemetry.recordFunnelEvent({
+    event: "monitoring_target_registered",
+    source: "backend_api",
+    client: "header-watch-ios",
+    clientVersion: "1.0.3+18",
+    clientChannel: "app-store",
+    clientAttribution: "verified",
+    clientProvenance: "owner-bound",
+    now,
+  });
+  telemetry.recordScanRequested({
+    client: "securl-cli",
+    clientVersion: "1.29.1",
+    clientAttribution: "verified",
+    clientProvenance: "api-key",
+    now,
+  });
+  telemetry.recordFunnelEvent({
+    event: "live_certificate_read",
+    source: "backend_api",
+    client: "securl-api-smoke",
+    clientVersion: "smoke",
+    clientAttribution: "verified",
+    clientProvenance: "session",
+    now,
+  });
+  const { clientAssertions, attribution } = telemetry.snapshot().clients.identity;
+  assert.equal(attribution.verified.eventsByClient["header-watch-ios"].monitoring_target_registered, 1);
+  assert.equal(clientAssertions.selfReported.eventsByClient["header-watch-ios"].monitoring_target_registered, 1);
+  assert.equal(clientAssertions.selfReported.scanRequestsByClient["securl-cli"], 1);
+  assert.equal(clientAssertions.automation.eventsByClient["securl-api-smoke"].live_certificate_read, 1);
+  assert.equal(clientAssertions.today.selfReported.eventsByClient["header-watch-ios"].monitoring_target_registered, 1);
+  assert.equal(clientAssertions.since, now.toISOString());
 });
 
 test("traffic source classification groups common public launch channels", () => {

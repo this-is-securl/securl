@@ -511,6 +511,8 @@ test("capabilities endpoint exposes additive client feature metadata", async () 
     });
     assert.deepEqual(payload.service.clientTelemetry.attribution.categories, ["verified", "unverified", "automation"]);
     assert.equal(payload.service.clientTelemetry.attribution.selfReportedHeadersAreUnverified, true);
+    assert.equal(payload.service.clientTelemetry.attribution.authenticatedRequestsDoNotAttestClientIdentity, true);
+    assert.equal(payload.service.clientTelemetry.attribution.identityClaims, "forward-only-clientAssertions-v1");
     assert.equal(payload.service.clientTelemetry.attribution.automationOverridesReportedIdentity, true);
     assert.equal(payload.service.clientTelemetry.optional, true);
     assert.equal(payload.service.clientTelemetry.privacySafe, true);
