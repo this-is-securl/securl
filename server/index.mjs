@@ -677,6 +677,28 @@ const server = http.createServer(async (request, response) => {
     return;
   }
 
+  if (requestUrl.pathname === "/api/telemetry/push-owner-overlap") {
+    if (request.method !== "GET") {
+      sendApiMethodNotAllowed(response, ["GET", "OPTIONS"]);
+      return;
+    }
+    if (!exposeTelemetry || !isTelemetryRequestAuthorized(request)) {
+      sendApiJson(response, 404, { error: "Telemetry is not available." });
+      return;
+    }
+    try {
+      sendApiJson(response, 200, {
+        generatedAt: new Date().toISOString(),
+        semantics: "Distinct push-token hashes registered under more than one owner within each app. Active counts exclude disabled registrations. Counts do not identify people or prove alerts were received.",
+        byApp: await scanRepository.getPushOwnerOverlap(),
+      });
+    } catch (error) {
+      log("error", "push_owner_overlap_failed", { message: formatErrorMessage(error) });
+      sendApiJson(response, 503, { error: "Push ownership diagnostic is unavailable." });
+    }
+    return;
+  }
+
   if (requestUrl.pathname === "/api/product-pulse") {
     if (request.method !== "GET") {
       sendApiMethodNotAllowed(response, ["GET", "OPTIONS"]);

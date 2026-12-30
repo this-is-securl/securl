@@ -1042,6 +1042,20 @@ test("telemetry endpoint requires an admin token when exposed in production", as
     assert.equal(authenticatedResponse.status, 200);
     assert.equal(authenticatedPayload.persistence, "memory");
     assert.ok(authenticatedPayload.visitors);
+
+    const deniedOverlap = await fetch(`${server.baseUrl}/api/telemetry/push-owner-overlap`);
+    assert.equal(deniedOverlap.status, 404);
+    const overlapResponse = await fetch(`${server.baseUrl}/api/telemetry/push-owner-overlap`, {
+      headers: { Authorization: "Bearer telemetry-secret" },
+    });
+    const overlap = await overlapResponse.json();
+    assert.equal(overlapResponse.status, 200);
+    assert.deepEqual(overlap.byApp["com.ktbatterham.certwatch"], {
+      registeredTokenHashes: 0,
+      sharedAcrossOwners: 0,
+      activeSharedAcrossOwners: 0,
+    });
+    assert.equal(Object.hasOwn(overlap, "token_hash"), false);
   } finally {
     await server.stop();
   }
