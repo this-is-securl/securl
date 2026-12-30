@@ -2,6 +2,20 @@ import crypto from "node:crypto";
 import { Pool } from "pg";
 import { hashClientIp } from "./privacy.mjs";
 
+const MOBILE_APP_IDS = [
+  "com.ktbatterham.securl",
+  "com.ktbatterham.headerwatch",
+  "com.ktbatterham.certwatch",
+];
+
+function emptyPushOwnerOverlap() {
+  return Object.fromEntries(MOBILE_APP_IDS.map((appId) => [appId, {
+    registeredTokenHashes: 0,
+    sharedAcrossOwners: 0,
+    activeSharedAcrossOwners: 0,
+  }]));
+}
+
 export function buildScanRepositorySchemaStatements(schema = "public") {
   const qualifiedTable = `${schema}.scans`;
   const qualifiedEventsTable = `${schema}.scan_events`;
@@ -1018,6 +1032,26 @@ export function createInMemoryScanRepository({ maxEntries = 200 } = {}) {
         [...scans.values()].filter((scan) => scan.ownerId === ownerId && scan.requesterScope === requesterScope),
       );
     },
+    async getPushOwnerOverlap() {
+      const summary = emptyPushOwnerOverlap();
+      const tokens = new Map();
+      for (const device of pushDevices.values()) {
+        if (!Object.hasOwn(summary, device.appId)) continue;
+        const key = `${device.appId}:${device.tokenHash}`;
+        if (!tokens.has(key)) tokens.set(key, { appId: device.appId, owners: new Set(), activeOwners: new Set() });
+        const entry = tokens.get(key);
+        const owner = device.ownerId || device.requesterScope;
+        entry.owners.add(owner);
+        if (!device.disabledAt) entry.activeOwners.add(owner);
+      }
+      for (const entry of tokens.values()) {
+        const app = summary[entry.appId];
+        app.registeredTokenHashes += 1;
+        if (entry.owners.size > 1) app.sharedAcrossOwners += 1;
+        if (entry.activeOwners.size > 1) app.activeSharedAcrossOwners += 1;
+      }
+      return summary;
+    },
     async upsertPushDevice({ platform = "ios", token, appId = null, environment = "production", requesterScope, ownerId = null }) {
       const tokenHash = hashPushToken(token);
       const existing = [...pushDevices.values()].find((device) =>
@@ -1923,6 +1957,34 @@ export function createPostgresScanRepository({
         completedAt: row.completed_at?.toISOString?.() ?? row.completed_at,
         summary: row.summary ?? null,
       })));
+    },
+    async getPushOwnerOverlap() {
+      const { rows } = await pool.query(
+        `with owners_by_token as (
+           select app_id, token_hash,
+                  count(distinct coalesce(owner_id, requester_scope)) as owners,
+                  count(distinct coalesce(owner_id, requester_scope)) filter (where disabled_at is null) as active_owners
+           from ${pushDevicesTable}
+           where app_id = any($1::text[])
+           group by app_id, token_hash
+         )
+         select app_id,
+                count(*)::int as registered_token_hashes,
+                count(*) filter (where owners > 1)::int as shared_across_owners,
+                count(*) filter (where active_owners > 1)::int as active_shared_across_owners
+         from owners_by_token
+         group by app_id`,
+        [MOBILE_APP_IDS],
+      );
+      const summary = emptyPushOwnerOverlap();
+      for (const row of rows) {
+        summary[row.app_id] = {
+          registeredTokenHashes: row.registered_token_hashes,
+          sharedAcrossOwners: row.shared_across_owners,
+          activeSharedAcrossOwners: row.active_shared_across_owners,
+        };
+      }
+      return summary;
     },
     async upsertPushDevice({ platform = "ios", token, appId = null, environment = "production", requesterScope, ownerId = null }) {
       const tokenHash = hashPushToken(token);

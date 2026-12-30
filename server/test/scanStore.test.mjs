@@ -342,6 +342,32 @@ test("scan repository stores push devices without exposing raw tokens in public 
   assert.equal((await repository.listPushDevices({ ownerId: "scan-owner:test" })).length, 0);
 });
 
+test("push ownership diagnostic counts duplicate token hashes without exposing identities", async () => {
+  const repository = createInMemoryScanRepository();
+  const appId = "com.ktbatterham.certwatch";
+  const first = await repository.upsertPushDevice({
+    token: "a".repeat(64), appId, requesterScope: "scope-one", ownerId: "owner-one",
+  });
+  await repository.upsertPushDevice({
+    token: "a".repeat(64), appId, requesterScope: "scope-two", ownerId: "owner-two",
+  });
+  await repository.upsertPushDevice({
+    token: "b".repeat(64), appId, requesterScope: "scope-two", ownerId: "owner-two",
+  });
+  let result = await repository.getPushOwnerOverlap();
+  assert.deepEqual(result[appId], {
+    registeredTokenHashes: 2,
+    sharedAcrossOwners: 1,
+    activeSharedAcrossOwners: 1,
+  });
+  assert.doesNotMatch(JSON.stringify(result), /owner-one|scope-two|aaaa/);
+  await repository.disablePushDevice(first.id, { ownerId: "owner-one" });
+  result = await repository.getPushOwnerOverlap();
+  assert.equal(result[appId].sharedAcrossOwners, 1);
+  assert.equal(result[appId].activeSharedAcrossOwners, 0);
+  assert.equal(result["com.ktbatterham.securl"].sharedAcrossOwners, 0);
+});
+
 test("notification outbox is idempotent, leased, and recoverable", async () => {
   const repository = createInMemoryScanRepository();
   const token = "b".repeat(64);
